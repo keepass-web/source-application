@@ -2100,7 +2100,7 @@ test('closing with unsaved changes prompts to discard, and confirming discards t
   assert.ok(q('#drop-zone'), 'confirming discard returns to the upload screen');
 });
 
-test('beforeunload is blocked for as long as this tab holds a database', async () => {
+test('beforeunload is blocked only while edits are unsaved', async () => {
   const fireBeforeUnload = (): Event => dispatch(dom.window, 'beforeunload');
   assert.equal(
     fireBeforeUnload().defaultPrevented,
@@ -2115,8 +2115,8 @@ test('beforeunload is blocked for as long as this tab holds a database', async (
 
   assert.equal(
     fireBeforeUnload().defaultPrevented,
-    true,
-    'the file is in the tab already; finding it again would cost what it cost the first time',
+    false,
+    'a loaded but still-locked database has no unsaved edits, so the tab closes freely',
   );
 
   q<HTMLInputElement>('#master-password').value = PASSWORD;
@@ -2127,11 +2127,15 @@ test('beforeunload is blocked for as long as this tab holds a database', async (
   dispatch(q('#unlock-form'), 'submit');
   await waitFor(() => dom.window.document.body.classList.contains('app-mode'));
 
-  assert.equal(fireBeforeUnload().defaultPrevented, true, 'an unlocked database blocks the unload');
+  assert.equal(
+    fireBeforeUnload().defaultPrevented,
+    false,
+    'a freshly unlocked database has nothing unsaved either',
+  );
 
   q('[data-action="add-entry"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
 
-  assert.equal(fireBeforeUnload().defaultPrevented, true, 'and so does an unsaved edit');
+  assert.equal(fireBeforeUnload().defaultPrevented, true, 'an unsaved edit blocks the unload');
 
   // Return to the entry list (the close button lives in its header, not the
   // entry-edit screen add-entry leaves us on — same recovery as the test

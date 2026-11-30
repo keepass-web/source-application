@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import puppeteer, { type Browser, type ElementHandle, type Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type ElementHandle, type Frame, type Page } from 'puppeteer-core';
 import { resolveChromePath } from './support/chrome.ts';
 import { type DistServer, startDistServer } from './support/dist-server.ts';
 import { writeKdbxFixture } from './support/fixture.ts';
@@ -33,9 +33,10 @@ after(async () => {
   await server.close();
 });
 
-test('an open database makes the browser ask before it reloads the tab', async () => {
-  const fixture = await writeKdbxFixture();
-
+/** Load local.html, hand it the fixture, and unlock, returning the embedded
+ * app's frame. The typing and clicking also give the frame the user activation
+ * Chrome requires before it will honor beforeunload at all. */
+async function openAndUnlock(fixture: { path: string; password: string }): Promise<Frame> {
   await page.goto(`${server.origin}/local.html`, { waitUntil: 'networkidle0' });
 
   // waitForSelector can't infer the element type from an id selector.
@@ -48,13 +49,16 @@ test('an open database makes the browser ask before it reloads the tab', async (
   const iframeFrame = await iframeElement.contentFrame();
   assert.ok(iframeFrame, 'the iframe has a content frame');
 
-  // Typing and clicking here is also what gives the frame the user activation
-  // Chrome requires before honoring its beforeunload at all.
   const passwordInput = await iframeFrame.waitForSelector('#master-password');
   assert.ok(passwordInput, 'the embedded app is on its unlock screen');
   await passwordInput.type(fixture.password);
   await iframeFrame.click('#unlock-btn');
   await iframeFrame.waitForSelector('.entry-table');
+  return iframeFrame;
+}
+
+test('the browser asks before a reload only when edits are unsaved', async () => {
+  const fixture = await writeKdbxFixture();
 
   const prompts: string[] = [];
   page.on('dialog', async (dialog) => {
@@ -64,8 +68,17 @@ test('an open database makes the browser ask before it reloads the tab', async (
     await dialog.accept();
   });
 
+  // A database that is open but saved has nothing unsaved to lose.
+  await openAndUnlock(fixture);
   await page.reload({ waitUntil: 'networkidle0' });
-  assert.deepEqual(prompts, ['beforeunload'], 'an open database is worth asking about');
+  assert.deepEqual(prompts, [], 'a saved database reloads without a word');
+
+  // Reopen and make an edit, so now there is unsaved work on the line.
+  await page.waitForSelector('#drop-zone');
+  const iframeFrame = await openAndUnlock(fixture);
+  await iframeFrame.click('[data-action="add-entry"]');
+  await page.reload({ waitUntil: 'networkidle0' });
+  assert.deepEqual(prompts, ['beforeunload'], 'an unsaved edit is worth asking about');
 
   // The reload landed back on an empty chooser, so there is nothing to lose.
   await page.waitForSelector('#drop-zone');
