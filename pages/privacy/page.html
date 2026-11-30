@@ -13,13 +13,13 @@
 
     <h1>Privacy Policy</h1>
 
-    <p><strong>Effective Date: August 9, 2026</strong></p>
+    <p><strong>Effective Date: November 30, 2026</strong></p>
 
     <p>This Privacy Policy explains how personal data is handled in connection with the Service. It is incorporated by reference into, and should be read together with, our <a href="terms.html">Terms of Use</a>. Capitalized terms not defined here have the meanings given in the Terms of Use.</p>
 
     <h2>1. Summary</h2>
 
-    <p>This Service is architected to process no personal data on our side at all. Section 5 sets out, category by category, the personal data we do not collect. Sections 8 and 10 disclose the two situations that are outside our control: the request logs of our hosting provider, and the third-party services you may optionally connect to. Every representation in this Policy can be independently verified using the method described in Section 6.</p>
+    <p>This Service is architected to process no personal data on our side at all. Section 5 sets out, category by category, the personal data we do not collect. Sections 8, 9, and 10 disclose the three situations that involve a third party rather than the Service itself: the request logs our hosting provider keeps and we cannot access, the aggregate search statistics Google shares with us because we have verified the site, and the third-party services you may optionally connect to. Every representation in this Policy can be independently verified using the method described in Section 6.</p>
 
     <h2>2. Definitions</h2>
 
@@ -61,6 +61,8 @@
       </tbody>
     </table>
 
+    <p>The categories above address Personal Data about an identifiable individual. The aggregate, non-identifying statistics that Google shares with us, which single out no one, are described in Section 9.2.</p>
+
     <h2>6. How This Is Verifiable</h2>
 
     <p>Because the Service's source is published un-minified, you may confirm the absence of data collection directly: open your browser's network inspector before opening a Database on the app page or any offline page, and confirm no outbound request is made; open the storage inspector and confirm no cookie, <code>localStorage</code>, <code>sessionStorage</code>, or <code>IndexedDB</code> entry is written. Detailed guidance is published at <a href="https://github.com/keepass-web/.github/blob/main/profile/FAQ.md#how-do-i-know-its-safe" target="_blank" rel="noopener noreferrer">How do I know it's safe?</a>.</p>
@@ -73,9 +75,11 @@
 
     <p><a href="https://keepass-web.app" target="_blank" rel="noopener noreferrer">keepass-web.app</a> is not hosted on infrastructure we operate. It is served as static files by GitHub Pages, a service of GitHub, Inc., from a public repository. As an ordinary incident of serving any web request, GitHub's infrastructure may log standard technical request data, such as IP address, requested resource, timestamp, and user agent. That logging is performed by GitHub as an independent controller of that data, under <a href="https://docs.github.com/en/site-policy/privacy-policies" target="_blank" rel="noopener noreferrer">GitHub's own Privacy Statement</a>; we have no access to, copy of, or ability to export those logs. If you wish to avoid this category of third-party logging entirely, download a release and run it from local disk instead — see <a href="https://github.com/keepass-web/.github/blob/main/profile/FAQ.md#how-do-i-run-it-from-a-download" target="_blank" rel="noopener noreferrer">Running from a download</a>.</p>
 
-    <h2>9. Cookies and Similar Tracking Technologies</h2>
+    <h2>9. Cookies, Tracking Technologies, and Search Statistics</h2>
 
-    <p>The Service itself sets no cookies and uses no similar tracking technology, including web beacons, pixels, or fingerprinting scripts. No analytics, telemetry, or crash-reporting service of any kind is integrated into the Service. If you use a Connector described in Section 10, the Provider you sign in to may set its own cookies or browser storage on its own domain, under its own policy; those are not set by us and are outside the scope of this Section.</p>
+    <p>9.1. On the Service. The Service itself sets no cookies and uses no similar tracking technology, including web beacons, pixels, or fingerprinting scripts. No analytics, telemetry, or crash-reporting service of any kind is integrated into the Service. If you use a Connector described in Section 10, the Provider you sign in to may set its own cookies or browser storage on its own domain, under its own policy; those are not set by us and are outside the scope of this subsection.</p>
+
+    <p>9.2. Google Search statistics. We have verified ownership of the keepass-web.app domain with <a href="https://search.google.com/search-console/about" target="_blank" rel="noopener noreferrer">Google Search Console</a>. Because of that verification, Google shares with us aggregate statistics about how the Service appears in Google Search: counts of impressions and clicks, the search terms that led to the Service, and a country-level breakdown of where those searches originated. This data is aggregated and does not identify you — we receive no IP address, no precise location, and nothing that singles out an individual visitor, and Google withholds search terms that occur too rarely to report without identifying someone. Google derives it from its own search logs as an independent controller, under <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google's Privacy Policy</a>, not from anything running on a page of the Service: no page loads a search-analytics script or otherwise transmits your activity, which you can confirm using the method in Section 6. These statistics cover only appearances and clicks in Google Search results; reaching the Service by a bookmark, a direct address, or a downloaded local copy produces none of them.</p>
 
     <h2>10. Third-Party Cloud Storage Connectors</h2>
 
