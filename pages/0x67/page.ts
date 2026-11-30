@@ -3443,12 +3443,13 @@ kw-create in the same tick, and one that never answers leaves it standing, so
 the app is usable rather than blank either way (#83). */
 showUpload();
 
-/* Closing the tab, reloading, or navigating away takes the whole session
-with it: unsaved edits, which have no autosave to fall back on, and the file
-itself, which cost a sign-in or a hunt for a USB stick to get here (#66).
-This is the browser's own native prompt, not a custom dialog. */
+/* The browser's own close/reload/navigate prompt cannot be reworded, and its
+wording about unsaved changes would misstate a saved database; it therefore
+fires only while there are unsaved edits, which have no autosave to fall back
+on (#228). Letting a saved session go still costs a sign-in or a file hunt, but
+the deliberate Close confirmation says so in its own words (#66). */
 window.addEventListener('beforeunload', (e) => {
-  if (!hasDatabase()) return;
+  if (!app.dirty) return;
   e.preventDefault();
   e.returnValue = true;
 });
