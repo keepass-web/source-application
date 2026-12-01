@@ -2133,23 +2133,45 @@ test('beforeunload is blocked only while edits are unsaved', async () => {
     'a freshly unlocked database has nothing unsaved either',
   );
 
-  q('[data-action="add-entry"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
+  // An open add form is unsaved work before anything is committed: its typed fields live only in the
+  // DOM, so closing the tab would lose them (#236).
+  dispatch(q('[data-action="add-entry"]'), 'click');
+  assert.equal(fireBeforeUnload().defaultPrevented, true, 'an open add form blocks the unload');
 
-  assert.equal(fireBeforeUnload().defaultPrevented, true, 'an unsaved edit blocks the unload');
+  // Cancelling removes the draft, so nothing is unsaved and no stale warning lingers (#236).
+  dispatch(q('[data-action="cancel"]'), 'click');
+  assert.equal(
+    fireBeforeUnload().defaultPrevented,
+    false,
+    'cancelling the add leaves the tab free to close',
+  );
+  assert.equal(
+    q<HTMLButtonElement>('[data-action="save-database"]').disabled,
+    true,
+    'and the save indicator stayed dark — the draft was never a committed change (#236)',
+  );
 
-  // Return to the entry list (the close button lives in its header, not the
-  // entry-edit screen add-entry leaves us on — same recovery as the test
-  // above), then discard, leaving the app back on the upload screen as every
-  // other test here expects.
-  q('[data-action="save"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-  dq('#dlg-save [data-action="close"]').dispatchEvent(
-    new dom.window.Event('click', { bubbles: true }),
+  // Editing an existing entry is unsaved work too, with nothing committed yet (#236).
+  const githubRow = Array.from(root().querySelectorAll('.entry-row')).find(
+    (r) => r.querySelector('.entry-row-title')?.textContent === 'GitHub',
   );
-  q('[data-action="back"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-  q('[data-action="close"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-  dq('#dlg-confirm-discard [data-action="confirm-discard"]').dispatchEvent(
-    new dom.window.Event('click', { bubbles: true }),
+  dispatch(githubRow as Element, 'click');
+  dispatch(q('[data-action="edit"]'), 'click');
+  assert.equal(fireBeforeUnload().defaultPrevented, true, 'an open edit form blocks the unload');
+
+  // Cancelling returns to the entry's detail with nothing unsaved.
+  dispatch(q('[data-action="cancel"]'), 'click');
+  assert.equal(
+    fireBeforeUnload().defaultPrevented,
+    false,
+    'cancelling the edit leaves the tab free to close',
   );
+
+  // Recovery: back to the list, then close (nothing unsaved → the plain prompt), landing on the
+  // upload screen as the tests that follow expect.
+  dispatch(q('[data-action="back"]'), 'click');
+  dispatch(q('[data-action="close"]'), 'click');
+  dispatch(dq('#dlg-confirm-discard [data-action="confirm-discard"]'), 'click');
   assert.ok(q('#drop-zone'));
   assert.equal(
     fireBeforeUnload().defaultPrevented,
@@ -2524,9 +2546,14 @@ test('an edit held in a file opened fresh is dropped, not brought back or saved 
   await waitFor(() => q('#search-input') !== null);
   assert.equal(q('.screen-edit'), null, 'the list, not an edit screen');
 
-  // Something to save, so the file can be written back.
+  // A committed entry leaves the database genuinely unsaved (#236); dismiss the save it opens and
+  // return to the list, so the download below runs from an enabled Save button. The fresh open
+  // already dropped the file's held edit, which this save must not bring back (#185).
   click(q('[data-action="add-entry"]'));
-  click(q('[data-action="cancel"]'));
+  click(q('[data-action="save"]'));
+  await waitFor(() => dq<HTMLDialogElement>('#dlg-save').open);
+  click(dq('#dlg-save [data-action="close"]'));
+  click(q('[data-action="back"]'));
   const downloads: Blob[] = [];
   const realCreate = URL.createObjectURL.bind(URL);
   URL.createObjectURL = (obj: Blob | MediaSource) => {

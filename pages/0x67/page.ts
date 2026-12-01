@@ -78,6 +78,12 @@ function updateSaveIndicator(): void {
   btn.classList.toggle('unsaved', app.dirty);
 }
 
+/* Unsaved work beyond app.dirty: an add or edit form whose typed fields live only in the DOM, open now
+or stashed in this tab's locked bytes until unlock resumes it (#185, #236). */
+function hasUnsavedEditor(): boolean {
+  return editInProgress !== null || (app.db === null && app.file !== null && editLocked);
+}
+
 // DOM helpers
 
 // Unwrap a possibly-missing lookup, or fail loudly — a missing element means a real bug.
@@ -343,6 +349,8 @@ starts a database whose only state is what's on disk/the host, so nothing is
 unsaved yet. Time away is also when a newer version may have been saved
 elsewhere, so a relock asks the host first (#74). */
 function showUnlock(relocking = false): void {
+  // A freshly loaded file carries no in-progress edit; only a relock does (#185, #236).
+  if (!relocking) editLocked = false;
   document.body.classList.remove('app-mode');
   setRoot(cloneTemplate('tpl-unlock'));
   publishTitle();
@@ -354,9 +362,13 @@ function showUnlock(relocking = false): void {
   let keyfileData: Uint8Array | null = null;
 
   qs('[data-action="back"]').addEventListener('click', () => {
-    app.file = null;
-    app.filename = '';
-    showUpload();
+    /* A lock may have carried an unsaved edit into app.file, so leaving for the upload screen would
+    discard it — ask first, as closing or locking does (#236). */
+    confirmUnsavedChanges(DISCARD_PROMPT, () => {
+      app.file = null;
+      app.filename = '';
+      showUpload();
+    });
   });
 
   const togglePasswordBtn = qs('[data-action="toggle-password"]');
@@ -1426,7 +1438,8 @@ function wireEntryListEvents(): void {
     const newEntry = createEntry({});
     appendChild(must(app.currentGroup), newEntry);
     app.currentEntry = newEntry;
-    setDirty(true);
+    /* The skeleton isn't unsaved work on its own: the open form already counts (hasUnsavedEditor), Cancel
+    removes it, and Save commits it — so adding it doesn't dirty the database (#236). */
     showEntryEdit(true);
   });
 
@@ -2258,7 +2271,7 @@ function resumeEdit(edit: LockedEdit): string | null {
   if (edit.form) {
     app.currentEntry = createEntry({});
     appendChild(rootGroup, app.currentEntry);
-    setDirty(true);
+    // Recreated like a fresh add: the open form counts, not app.dirty, until Save or Cancel (#236).
     showEntryEdit(true, edit.form);
   } else {
     showEntryList();
@@ -2836,7 +2849,7 @@ function confirmUnsavedChanges(
   cleanPrompt?: UnsavedChangesPrompt,
 ): void {
   let active = prompt;
-  if (!app.dirty) {
+  if (!app.dirty && !hasUnsavedEditor()) {
     if (cleanPrompt === undefined || !hasDatabase()) {
       proceed();
       return;
@@ -3411,6 +3424,9 @@ function handleHostMessage(event: MessageEvent): void {
     startFind();
   } else if (isCloseRequestMessage(event.data)) {
     postToHost(closeAckMessage());
+    /* A live edit form is the user's to Save or Cancel first; a close can't make that choice, and its
+    Save would drop the typed fields. Leave them on it — a locked carry instead goes to the prompt (#236). */
+    if (editInProgress !== null) return;
     confirmUnsavedChanges(DISCARD_PROMPT, closeToHost, CLOSE_PROMPT);
   }
 }
@@ -3449,7 +3465,7 @@ fires only while there are unsaved edits, which have no autosave to fall back
 on (#228). Letting a saved session go still costs a sign-in or a file hunt, but
 the deliberate Close confirmation says so in its own words (#66). */
 window.addEventListener('beforeunload', (e) => {
-  if (!app.dirty) return;
+  if (!app.dirty && !hasUnsavedEditor()) return;
   e.preventDefault();
   e.returnValue = true;
 });
