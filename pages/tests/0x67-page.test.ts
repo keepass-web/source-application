@@ -2100,6 +2100,47 @@ test('closing with unsaved changes prompts to discard, and confirming discards t
   assert.ok(q('#drop-zone'), 'confirming discard returns to the upload screen');
 });
 
+test('the discard dialog opens focus on a visible action, never a hidden Save (#238)', async () => {
+  const fileInput = q<HTMLInputElement>('#file-input');
+  setFiles(fileInput, [makeFile('focus-test.kdbx', dbBytes)]);
+  dispatch(fileInput, 'change');
+  await waitFor(() => q('#master-password') !== null);
+  q<HTMLInputElement>('#master-password').value = PASSWORD;
+  const keyfileInput = q<HTMLInputElement>('#keyfile-input');
+  setFiles(keyfileInput, [makeFile('keyfile.bin', KEYFILE)]);
+  dispatch(keyfileInput, 'change');
+  await waitFor(() => q<HTMLElement>('#keyfile-label').textContent === 'keyfile.bin');
+  dispatch(q('#unlock-form'), 'submit');
+  await waitFor(() => dom.window.document.body.classList.contains('app-mode'));
+
+  const saveBtn = dq<HTMLButtonElement>('#dlg-confirm-discard [data-action="confirm-save"]');
+  const cancelBtn = dq<HTMLButtonElement>('#dlg-confirm-discard [data-action="cancel-discard"]');
+
+  // Nothing committed: the prompt hides Save, so focus lands on Cancel, a control the user can see.
+  dispatch(q('[data-action="close"]'), 'click');
+  assert.equal(saveBtn.hidden, true, 'a clean database offers no Save');
+  assert.equal(
+    dom.window.document.activeElement,
+    cancelBtn,
+    'focus is on Cancel, not the hidden Save',
+  );
+  dispatch(cancelBtn, 'click');
+
+  // A committed edit offers Save, which then takes focus.
+  dispatch(q('[data-action="add-entry"]'), 'click');
+  dispatch(q('[data-action="save"]'), 'click');
+  await waitFor(() => dq<HTMLDialogElement>('#dlg-save').open);
+  dispatch(dq('#dlg-save [data-action="close"]'), 'click');
+  dispatch(q('[data-action="back"]'), 'click');
+  dispatch(q('[data-action="close"]'), 'click');
+  assert.equal(saveBtn.hidden, false, 'a committed edit offers Save');
+  assert.equal(dom.window.document.activeElement, saveBtn, 'focus is on Save when it is offered');
+
+  // Leave the app on the upload screen for the next test.
+  dispatch(dq('#dlg-confirm-discard [data-action="confirm-discard"]'), 'click');
+  await waitFor(() => q('#drop-zone') !== null);
+});
+
 test('beforeunload is blocked only while edits are unsaved', async () => {
   const fireBeforeUnload = (): Event => dispatch(dom.window, 'beforeunload');
   assert.equal(
