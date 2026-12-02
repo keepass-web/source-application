@@ -2962,7 +2962,8 @@ function confirmUnsavedChanges(
 
   apply('normal');
   dlg.showModal();
-  saveBtn.focus();
+  // Save is hidden when nothing is committed, so focus Cancel rather than a control no one can see (#238).
+  (saveBtn.hidden ? cancelBtn : saveBtn).focus();
 }
 
 // ============================================================
