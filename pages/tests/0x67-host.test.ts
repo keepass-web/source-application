@@ -193,6 +193,34 @@ function click(el: Element): void {
 // kw-close waits its turn behind any clipboard write (#88), so it lands a few microtasks later.
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
+/** Make a committed change that is not written back to the host, ending on the entry list with no
+ * dialog: add an entry, commit it (which opens the save offer), dismiss the offer, and return to the
+ * list. An open add/edit form no longer marks the database unsaved on its own (#236), so a committed
+ * change is how these tests reach the confirm-discard path. */
+async function commitUnsavedEdit(): Promise<void> {
+  if (!q('[data-action="add-entry"]')) click(q('[data-action="back"]'));
+  click(q('[data-action="add-entry"]'));
+  await waitFor(() => q('[data-action="save"]') !== null);
+  click(q('[data-action="save"]'));
+  await waitFor(() => dq<HTMLDialogElement>('#dlg-save').open);
+  click(dq('[data-role="save-later"]'));
+  await waitFor(() => !dq<HTMLDialogElement>('#dlg-save').open);
+  click(q('[data-action="back"]'));
+}
+
+/** Let the tab auto-lock by jumping the clock past the idle timeout, then firing the visibility
+ * check that reschedules the idle watch. An edit open at that moment is carried into app.file (#185). */
+async function autoLockNow(): Promise<void> {
+  const realNow = Date.now;
+  Date.now = () => realNow() + 24 * 3_600_000;
+  try {
+    dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+    await waitFor(() => q('#master-password') !== null);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 /** Deliver a message "from the host" as a plain Event with the fields
  * handleHostMessage reads — mirroring how 0x67-page.test.ts fabricates events
  * (MessageEvent's source must be a real Window, which a mock isn't). */
@@ -663,10 +691,9 @@ test('0x67 embedded in a host frame', async (t) => {
   await t.test(
     'kw-close-request with unsaved changes opens the confirm dialog; confirming closes',
     async () => {
-      // The walkthrough above left us on the entry-detail screen (commitEdits
-      // returns there); back to the list, where a fresh edit can be made.
-      click(q('[data-action="back"]'));
-      click(q('[data-action="add-entry"]'));
+      // A committed change that is not yet saved back to the host, so a close has something to warn
+      // about (the walkthrough above left us on the entry-detail screen).
+      await commitUnsavedEdit();
 
       const before = hostInbox.length;
       sendFromHost({ type: 'kw-close-request' });
@@ -684,12 +711,9 @@ test('0x67 embedded in a host frame', async (t) => {
   );
 
   await t.test("the app's own close button sends kw-close, unprompted by the host", async () => {
-    // The prior test left the unsaved add-entry draft open (its own
-    // confirm-discard was for the host's kw-close-request, which doesn't
-    // navigate away) — cancel it to get back to the entry list. Cancelling a
-    // new entry doesn't clear app.dirty, so this still exercises the
-    // confirm-discard path below, same as standalone.
-    click(q('[data-action="cancel"]'));
+    // The prior test left a committed, unsaved change on the entry list — its kw-close only told the
+    // host, it did not wipe the database here — so the close below still reaches the confirm-discard
+    // path, same as standalone.
 
     // A value on the clipboard must be cleared before the host tears the frame
     // down, or the teardown takes the clear with it and leaves the value (#88).
@@ -790,14 +814,10 @@ test('0x67 embedded in a host frame: choosing Save from the unsaved-changes prom
   await t.test(
     'a failed write-back leaves the prompt open, buttons re-enabled, for a retry',
     async () => {
-      // The previous test left the save dialog open (footer collapsed to
-      // "Close") on top of the entry-detail screen — dismiss both to reach the
-      // entry list, where "add entry" lives.
+      // The previous test left the save dialog open (footer collapsed to "Close") on top of the
+      // entry-detail screen — dismiss it, then make a committed change not yet saved back (#236).
       click(dq('[data-role="save-later"]'));
-      click(q('[data-action="back"]'));
-      click(q('[data-action="add-entry"]'));
-      await waitFor(() => q('[data-action="save"]') !== null);
-      click(q('[data-action="cancel"]')); // an unsaved (dirty) new entry, never committed
+      await commitUnsavedEdit();
 
       click(q('[data-action="close"]'));
       const dlg = dq<HTMLDialogElement>('#dlg-confirm-discard');
@@ -1649,6 +1669,14 @@ test('0x67 embedded in a host frame: a version saved elsewhere (#74)', async (t)
       fieldInput('UserName').value = 'typed here';
       checkAnswer = newer(await savedOver(addedThere('Meanwhile')), 'rev-15', LATER);
       await lockNow();
+      // Locked with the open edit carried in this tab's bytes alone — closing now would lose it (#236).
+      const carriedUnload = new dom.window.Event('beforeunload', { cancelable: true });
+      dom.window.dispatchEvent(carriedUnload);
+      assert.equal(
+        carriedUnload.defaultPrevented,
+        true,
+        'a lock carrying an open edit still blocks the unload (#236)',
+      );
       await unlockToEdit();
       assert.equal(
         dq('#notice-title').textContent,
@@ -1743,4 +1771,72 @@ test('0x67 embedded in a host frame: a version saved elsewhere (#74)', async (t)
       await lockNow();
     },
   );
+});
+
+test('0x67 embedded in a host frame: a close request yields to an open edit form (#236)', async (t) => {
+  await t.test('acknowledges the request but leaves the form, closing nothing', async () => {
+    sendFromHost({
+      type: 'kw-open',
+      filename: 'editing.kdbx',
+      bytes: new Uint8Array(dbBytes).buffer,
+    });
+    await waitFor(() => q('#master-password') !== null);
+    q<HTMLInputElement>('#master-password').value = PASSWORD;
+    q('#unlock-form').dispatchEvent(
+      new dom.window.Event('submit', { bubbles: true, cancelable: true }),
+    );
+    await waitFor(() => q('#search-input') !== null);
+
+    // An open add form holds typed fields the user hasn't committed; a host close can't stand in for
+    // Save or Cancel, and saving the database would drop them, so the request is left unacted on (#236).
+    click(q('[data-action="add-entry"]'));
+    await waitFor(() => q('[data-action="save"]') !== null);
+
+    const before = hostInbox.length;
+    sendFromHost({ type: 'kw-close-request' });
+    assert.deepEqual(lastHostMessage(), { type: 'kw-close-ack' }, 'the request is acknowledged');
+    assert.equal(hostInbox.length, before + 1, 'and nothing else is sent — no kw-close');
+    assert.equal(
+      dq<HTMLDialogElement>('#dlg-confirm-discard').open,
+      false,
+      'no discard prompt interrupts the edit',
+    );
+    assert.ok(q('[data-action="save"]'), 'the edit form is still on screen to Save or Cancel');
+  });
+});
+
+test('0x67 embedded in a host frame: Back from a lock-carried edit asks before discarding it (#236)', async (t) => {
+  await t.test('the unlock screen prompts rather than dropping the carried edit', async () => {
+    sendFromHost({
+      type: 'kw-open',
+      filename: 'carry.kdbx',
+      bytes: new Uint8Array(dbBytes).buffer,
+    });
+    await waitFor(() => q('#master-password') !== null);
+    q<HTMLInputElement>('#master-password').value = PASSWORD;
+    q('#unlock-form').dispatchEvent(
+      new dom.window.Event('submit', { bubbles: true, cancelable: true }),
+    );
+    await waitFor(() => q('#search-input') !== null);
+
+    // Open an edit form, then let the tab auto-lock with it still open: the edit is carried into this
+    // tab's locked bytes, unsaved anywhere else (#185).
+    click(q('[data-action="add-entry"]'));
+    await waitFor(() => q('[data-action="save"]') !== null);
+    await autoLockNow();
+
+    // Back would drop those bytes; now that the carried edit counts as unsaved, it asks first (#236).
+    click(q('[data-action="back"]'));
+    const dlg = dq<HTMLDialogElement>('#dlg-confirm-discard');
+    assert.equal(dlg.open, true, 'Back prompts instead of silently dropping the carried edit');
+    assert.equal(dq<HTMLElement>('#confirm-discard-title').textContent, 'Discard unsaved changes?');
+
+    // Cancel keeps the unlock screen (and the carried edit); confirming drops it to the upload screen.
+    click(dq('#dlg-confirm-discard [data-action="cancel-discard"]'));
+    assert.equal(dlg.open, false);
+    assert.ok(q('#master-password'), 'Cancel keeps the unlock screen');
+    click(q('[data-action="back"]'));
+    click(dq('#dlg-confirm-discard [data-action="confirm-discard"]'));
+    await waitFor(() => q('#drop-zone') !== null);
+  });
 });
